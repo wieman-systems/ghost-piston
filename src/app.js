@@ -20,7 +20,7 @@
     units: LS.get('gp.units', 'mph') === 'kmh' ? 'kmh' : 'mph',
     volume: num('gp.vol', 0.75, 0, 1), bass: num('gp.bass', 1.0, 0, 2),
     source: LS.get('gp.source', 'gps') === 'manual' ? 'manual' : 'gps',
-    fxOn: LS.get('gp.fx', true) !== false,
+    fxOn: LS.get('gp.fx', true) !== false, autoWarp: LS.get('gp.autowarp', false) === true, warp: false, warpSince: 0,
     speed: 0, manualTarget: 0, prevSpeed: 0, accel: 0, prevAccel: 0,
     gps: { ok: false, speed: 0, t: 0, fixT: 0, acc: 0, err: null, last: null, watching: false, denied: false, aFix: 0, heading: null, headT: 0, headFixT: 0, yaw: 0, lockToast: false },
     rpm: 800, load: 0, gear: 0, shifting: 0, shiftDir: 0, lastShift: 0, revHeld: false, wobble: 0, simT: 0,
@@ -280,7 +280,7 @@
       if (gpsAge < 3) { // ramp toward the fix at the fix-to-fix acceleration instead of stepping
         target = g.speed; const rate = Math.abs(g.aFix) + 0.5;
         S.speed += clamp(g.speed - S.speed, -rate * dt, rate * dt);
-        S.prevAccel = S.accel; S.accel += (g.aFix - S.accel) * (1 - Math.exp(-dt / 0.6));
+        S.prevAccel = S.accel; S.accel += (g.aFix - S.accel) * (1 - Math.exp(-dt / (g.aFix > S.accel ? 0.22 : 0.6))); // fast attack: flooring it must land now
       } else if (gpsAge < 8) { target = S.speed; S.prevAccel = S.accel; S.accel *= Math.exp(-dt / 0.8); }
       else { S.speed += (0 - S.speed) * (1 - Math.exp(-dt / 3)); S.prevAccel = S.accel; S.accel *= Math.exp(-dt / 0.8); }
       if (S.speed < 0.25 && target < 0.25) S.speed = 0;
@@ -311,12 +311,12 @@
       else if (gi > 0 && load > 0.85 && rpmIn(gi) < p.redline * 0.5 && rpmIn(gi - 1) < p.redline * 0.85) { S.gear = gi - 1; S.shifting = p.shiftTime; S.shiftDir = -1; S.lastShift = now; }
     }
     let rpmTarget = Math.max(p.idle, rpmIn(S.gear));
-    if (ng > 1 && mph < 12 && v > 0) rpmTarget = Math.max(rpmTarget, p.idle + load * p.redline * 0.42 * clamp(1 - mph / 12, 0, 1)); // launch slip
+    if (ng > 1 && mph < 12 && v > 0) rpmTarget = Math.max(rpmTarget, p.idle + load * p.redline * 0.55 * clamp(1 - mph / 12, 0, 1)); // launch slip
     if (S.shifting > 0) {
       if (S.shiftDir > 0) load *= 0.08;
       else load = Math.max(load, S.shifting > p.shiftTime * 0.5 ? 0.55 : 0);
     }
-    let rise = 9000, fall = 7000;
+    let rise = 12000, fall = 7000;
     if (v === 0) {
       if (S.revHeld) { rpmTarget = p.redline * 1.03; load = 1; rise = 6500; fall = 6500; }
       else { rpmTarget = p.idle; fall = 3200; load = 0.04; }
@@ -352,6 +352,10 @@
     else if (S.running && !S.sleeping && wall - S.stillSince > 15 * 60 * 1000) sleepAudio(true);
     const drivingNow = mph > 4;
     if (drivingNow !== S.driving) { S.driving = drivingNow; if (drivingNow) S.controlsUntil = wall + 4000; }
+    if (S.autoWarp) {
+      if (!S.warp && mph > 8) enterWarp(false);
+      else if (S.warp && v === 0 && wall - S.stillSince > 4000 && wall - S.warpSince > 5000) exitWarp();
+    }
     pushAudioParams();
   }
 
@@ -418,7 +422,7 @@
     const root = document.documentElement.style;
     const accelPos = Math.max(0, f.lon), brake = Math.max(0, -f.lon);
     const main = $('#main');
-    if (on) main.style.transform = `perspective(1600px) rotateY(${(-f.lat * 5).toFixed(2)}deg) rotateZ(${(-f.lat * 1.6).toFixed(2)}deg) rotateX(${(f.lon * 3.5).toFixed(2)}deg) translate3d(${(f.lat * 14).toFixed(1)}px, ${(-f.lon * 6).toFixed(1)}px, 0) scale(${(1 + accelPos * 0.018).toFixed(4)})`;
+    if (on && !S.warp) main.style.transform = `perspective(1600px) rotateY(${(-f.lat * 5).toFixed(2)}deg) rotateZ(${(-f.lat * 1.6).toFixed(2)}deg) rotateX(${(f.lon * 3.5).toFixed(2)}deg) translate3d(${(f.lat * 14).toFixed(1)}px, ${(-f.lon * 6).toFixed(1)}px, 0) scale(${(1 + accelPos * 0.018).toFixed(4)})`;
     else main.style.transform = '';
     root.setProperty('--glow-l', (Math.max(0, -f.lat) * 0.9).toFixed(3));
     root.setProperty('--glow-r', (Math.max(0, f.lat) * 0.9).toFixed(3));
@@ -431,7 +435,7 @@
     // canvas: perspective road grid streaming at speed, bending into turns, plus light streaks
     const g = FX.g; if (!g) return;
     g.clearRect(0, 0, FX.w, FX.h);
-    if (!on) return;
+    if (!on || S.warp) return;
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff6a00';
     const cool = '#4cc9f0';
     const vx = (0.5 + f.lat * 0.18) * FX.w, vy = (0.40 - f.lon * 0.03) * FX.h;
@@ -471,6 +475,85 @@
       }
     }
     g.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- WARP mode (full-screen star tunnel)
+  const WARP = { cv: null, g: null, w: 0, h: 0, stars: [], rings: [], t: 0 };
+  function warpInit() {
+    WARP.cv = $('#warp-cv'); WARP.g = WARP.cv.getContext('2d', { alpha: false });
+    const resize = () => { WARP.w = WARP.cv.width = Math.round(window.innerWidth); WARP.h = WARP.cv.height = Math.round(window.innerHeight); };
+    window.addEventListener('resize', resize); resize();
+    for (let i = 0; i < 520; i++) WARP.stars.push(newStar(Math.random()));
+    for (let i = 0; i < 9; i++) WARP.rings.push({ z: i / 9 });
+  }
+  function newStar(z) { const a = Math.random() * Math.PI * 2, r = 0.08 + Math.pow(Math.random(), 0.6) * 1.4; return { x: Math.cos(a) * r, y: Math.sin(a) * r, z, pz: z, seed: Math.random() }; }
+  function enterWarp(gesture) {
+    if (S.warp) return;
+    S.warp = true; S.warpSince = performance.now();
+    $('#warp').hidden = false; document.body.classList.add('warp');
+    WARP.g.fillStyle = '#000'; WARP.g.fillRect(0, 0, WARP.w, WARP.h);
+    if (gesture) { try { const fs = document.documentElement.requestFullscreen; if (fs && !document.fullscreenElement) fs.call(document.documentElement).catch(() => { }); } catch (e) { } }
+    $('#w-name').textContent = S.preset.name;
+  }
+  function exitWarp() {
+    if (!S.warp) return;
+    S.warp = false; $('#warp').hidden = true; document.body.classList.remove('warp');
+  }
+  function warpFrame(dt) {
+    const f = S.fx, g = WARP.g, w = WARP.w, h = WARP.h; if (!g) return;
+    const accelPos = Math.max(0, f.lon), brake = Math.max(0, -f.lon);
+    const speedW = Math.max(0.03, 0.12 + f.spd * 2.4 + accelPos * 3.2 - brake * 0.5);
+    const cx = w * (0.5 + f.lat * 0.14), cy = h * (0.46 - f.lon * 0.03);
+    const focal = Math.min(w, h) * 0.95;
+    const roll = -f.lat * 0.22, cr = Math.cos(roll), sr = Math.sin(roll);
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff6a00';
+    const cool = '#4cc9f0';
+    // persistence trail: fade the last frame instead of clearing it
+    g.globalAlpha = 1; g.fillStyle = 'rgba(0,0,0,' + (0.55 - f.spd * 0.25 - accelPos * 0.15).toFixed(3) + ')'; g.fillRect(0, 0, w, h);
+    // tunnel rings
+    g.lineWidth = 1;
+    for (const r of WARP.rings) {
+      r.z -= speedW * dt * 0.35; if (r.z <= 0.02) r.z += 1;
+      const rad = focal * 0.18 / r.z; if (rad > Math.max(w, h) * 1.5) continue;
+      g.globalAlpha = clamp((1 - r.z) * 0.22 * (0.3 + f.spd + accelPos), 0, 0.5); g.strokeStyle = accent;
+      g.beginPath(); g.ellipse(cx, cy, rad, rad * (0.92 + Math.abs(f.lat) * 0.08), roll, 0, Math.PI * 2); g.stroke();
+    }
+    // stars
+    g.lineCap = 'round';
+    for (const s of WARP.stars) {
+      s.pz = s.z; s.z -= speedW * dt * (0.5 + s.seed * 0.9);
+      if (s.z <= 0.015) { const n = newStar(1); s.x = n.x; s.y = n.y; s.z = 1; s.pz = 1; s.seed = n.seed; continue; }
+      const rx = s.x * cr - s.y * sr, ry = s.x * sr + s.y * cr;
+      const x1 = cx + rx / s.z * focal * 0.5, y1 = cy + ry / s.z * focal * 0.5;
+      const x0 = cx + rx / s.pz * focal * 0.5, y0 = cy + ry / s.pz * focal * 0.5;
+      if (x1 < -50 || x1 > w + 50 || y1 < -50 || y1 > h + 50) { const n = newStar(1); s.x = n.x; s.y = n.y; s.z = 1; s.pz = 1; continue; }
+      const near = 1 - s.z;
+      g.globalAlpha = clamp(near * (0.35 + f.spd * 0.6 + accelPos * 0.5) + 0.05, 0, 1);
+      g.strokeStyle = brake > accelPos + 0.2 ? cool : (s.seed > 0.72 ? '#ffffff' : accent);
+      g.lineWidth = 0.6 + near * near * 3.2;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    }
+    // core glow
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, 90 + f.spd * 220 + accelPos * 160);
+    gr.addColorStop(0, 'rgba(255,255,255,' + (0.22 + accelPos * 0.4).toFixed(3) + ')'); gr.addColorStop(0.35, accent + '55'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalAlpha = 0.9; g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, 90 + f.spd * 220 + accelPos * 160, 0, Math.PI * 2); g.fill();
+    // rpm ring around the core
+    const R = Math.min(w, h) * 0.2, a0 = -120 * Math.PI / 180 - Math.PI / 2, sweep = 240 * Math.PI / 180;
+    const frac = clamp(S.rpm / TACH.max, 0, 1), rl = clamp(TACH.redline / TACH.max, 0, 1);
+    g.globalAlpha = 0.25; g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.arc(cx, cy, R, a0, a0 + sweep); g.stroke();
+    g.globalAlpha = 0.6; g.strokeStyle = '#ff5c5c'; g.beginPath(); g.arc(cx, cy, R, a0 + sweep * rl, a0 + sweep); g.stroke();
+    g.globalAlpha = 1; g.lineWidth = 4; g.strokeStyle = accent; g.shadowColor = accent; g.shadowBlur = 18;
+    g.beginPath(); g.arc(cx, cy, R, a0, a0 + sweep * frac); g.stroke(); g.shadowBlur = 0;
+    for (let i = 0; i <= 12; i++) { const a = a0 + sweep * i / 12; const ri = i % 2 === 0 ? 14 : 8; g.globalAlpha = 0.5; g.lineWidth = 1; g.strokeStyle = i / 12 >= rl ? '#ff5c5c' : 'rgba(255,255,255,0.6)'; g.beginPath(); g.moveTo(cx + Math.cos(a) * (R + 10), cy + Math.sin(a) * (R + 10)); g.lineTo(cx + Math.cos(a) * (R + 10 + ri), cy + Math.sin(a) * (R + 10 + ri)); g.stroke(); }
+    if (f.shiftFlash > 0.04) { g.globalAlpha = f.shiftFlash * 0.35; g.fillStyle = accent; g.fillRect(0, 0, w, h); }
+    g.globalAlpha = 1;
+    // HUD text
+    $('#w-speed').textContent = fmtSpeed(S.speed); $('#w-unit').textContent = unitLbl();
+    $('#w-rpm').textContent = Math.round(S.rpm / 10) * 10;
+    const p = S.preset, ng = (p.gears || [100]).length;
+    $('#w-gear').textContent = S.speed === 0 ? (S.revHeld ? 'N' : 'P') : (ng > 1 ? String(S.gear + 1) : 'D');
+    $('#w-g').textContent = Math.abs(S.lat).toFixed(2) + ' g lat · ' + Math.abs(S.accel / 9.81).toFixed(2) + ' g lon';
+    $('#w-speed').style.textShadow = '0 0 ' + (10 + accelPos * 50 + f.spd * 20).toFixed(0) + 'px ' + accent;
   }
 
   // ---------------------------------------------------------------- UI
@@ -538,6 +621,7 @@
     $('#manual').classList.toggle('gps', S.source !== 'manual');
     $('#btn-source').textContent = 'SPEED: ' + (S.source === 'gps' ? 'GPS' : 'SLIDER');
     $('#btn-fx').textContent = 'MOTION FX: ' + (S.fxOn ? 'ON' : 'OFF');
+    $('#btn-autowarp').textContent = 'AUTO WARP: ' + (S.autoWarp ? 'ON' : 'OFF');
   }
   let toastT = 0;
   function toast(msg, ms) {
@@ -605,7 +689,9 @@
     { k: 'whine.bov', l: 'Blow-off', min: 0, max: 1.5, step: 0.05, fam: 'piston' },
     { k: 'hiss', l: 'Hiss / road noise', min: 0, max: 1, step: 0.02 },
     { sec: 'Bass & tone' },
-    { k: 'sub.amount', l: 'Sub bass', min: 0, max: 1.6, step: 0.02 },
+    { k: 'seat', l: 'Seat thump (fixed-Hz bass)', min: 0, max: 2.5, step: 0.05 },
+    { k: 'seatHz', l: 'Seat thump frequency (Hz)', min: 25, max: 90, step: 1 },
+    { k: 'sub.amount', l: 'Sub bass (engine-pitched)', min: 0, max: 1.6, step: 0.02 },
     { k: 'sub.cutoff', l: 'Sub cutoff (Hz)', min: 50, max: 160, step: 2 },
     { k: 'eq.0.g', l: 'Low EQ gain (dB)', min: -8, max: 8, step: 0.5 },
     { k: 'eq.1.g', l: 'Mid EQ gain (dB)', min: -8, max: 8, step: 0.5 },
@@ -685,6 +771,7 @@
     if (now - S.lastUi < 30) return;
     const dt = Math.min(0.1, (now - S.lastUi) / 1000); S.lastUi = now;
     if (!S.started) return;
+    if (S.warp) { fxFrame(dt); warpFrame(dt); if ((now | 0) % 500 < 40) updateStatus(); return; }
     drawUi();
     fxFrame(dt);
     if ((now | 0) % 500 < 40) updateStatus();
@@ -710,6 +797,9 @@
     $('#btn-engines').addEventListener('click', () => { buildEngineGrid(); openPanel('panel-engines'); });
     $('#btn-studio').addEventListener('click', () => { buildStudio(); openPanel('panel-studio'); });
     $('#btn-hud').addEventListener('click', () => openPanel('panel-hud'));
+    $('#btn-warp').addEventListener('click', () => enterWarp(true));
+    $('#warp').addEventListener('pointerdown', (e) => { if (performance.now() - S.warpSince > 700) { exitWarp(); S.controlsUntil = performance.now() + 8000; } });
+    $('#btn-autowarp').addEventListener('click', () => { S.autoWarp = !S.autoWarp; LS.set('gp.autowarp', S.autoWarp); updateStatus(); if (S.autoWarp) toast('Warp engages by itself above 8 mph', 2500); });
     $('#btn-vol-dn').addEventListener('click', () => setVolume(S.volume - 0.1));
     $('#btn-vol-up').addEventListener('click', () => setVolume(S.volume + 0.1));
     $('#btn-stop').addEventListener('click', () => {
@@ -747,7 +837,7 @@
   function boot() {
     try { S.userPresets = loadUserPresets(); } catch (e) { S.userPresets = []; LS.set('gp.user', []); }
     S.rpm = 800;
-    fxInit();
+    fxInit(); warpInit();
     bind();
     const id = LS.get('gp.preset', ENGINES[0].id);
     setPreset(findPreset(typeof id === 'string' ? id : ENGINES[0].id), { silent: true });
@@ -755,5 +845,5 @@
     requestAnimationFrame(uiLoop);
   }
   boot();
-  S._sim = simStep; S._tick = tick; S._gpsFix = onFix; S._fx = fxFrame; window.GP = S; // debug handles
+  S._sim = simStep; S._tick = tick; S._gpsFix = onFix; S._fx = fxFrame; S._warp = { enter: enterWarp, exit: exitWarp, frame: warpFrame }; window.GP = S; // debug handles
 })();

@@ -10,7 +10,7 @@ const ENGINE_BASE = {
   sub: { amount: 0.8, cutoff: 100, harm: [0.5, 0.9, 1.0, 0.5] },
   intake: { amount: 0.3, f: 600, q: 1.2 },
   whine: { type: 'none', amount: 0, fmin: 500, fmax: 4000, ratio: 10, lagUp: 0.7, lagDown: 1.2, bov: 0.5 },
-  pops: 0.5, clatter: 0, hiss: 0,
+  pops: 0.5, clatter: 0, hiss: 0, seatHz: 45, seat: 0.8,
   bright: 6500, drive: 1.6, gain: 1.0,
   gears: [185, 108, 72, 53, 40, 31], shiftUp: 0.9, shiftTime: 0.3
 };
@@ -27,26 +27,26 @@ function deepMerge(base, over) {
 }
 /* Loudness calibration: measured so every engine's full-load pull lands at the same RMS (test/render.js --cal). */
 const CAL = {
-  'iron-v8': 0.755,
-  'flat-v8': 0.712,
-  'v10': 0.646,
-  'v12': 0.68,
-  'boxer-turbo': 0.802,
-  'aircooled': 0.68,
-  'straight-six': 0.739,
-  'rally-four': 0.839,
-  'screamer-four': 0.69,
-  'rotary': 0.682,
-  'diesel': 0.774,
-  'vtwin': 0.903,
-  'blown-v8': 0.745,
-  'radial': 0.827,
-  'electron': 1.518,
-  'turbine': 1.235,
-  'warp': 0.964,
-  'two-stroke': 0.82,
-  'steam': 1.315,
-  'hyper-v6': 0.717
+  'iron-v8': 0.545,
+  'flat-v8': 0.531,
+  'v10': 0.503,
+  'v12': 0.503,
+  'boxer-turbo': 0.568,
+  'aircooled': 0.496,
+  'straight-six': 0.554,
+  'rally-four': 0.582,
+  'screamer-four': 0.511,
+  'rotary': 0.514,
+  'diesel': 0.552,
+  'vtwin': 0.62,
+  'blown-v8': 0.574,
+  'radial': 0.599,
+  'electron': 0.735,
+  'turbine': 0.676,
+  'warp': 0.604,
+  'two-stroke': 0.575,
+  'steam': 0.685,
+  'hyper-v6': 0.509
 };
 function mk(id, name, tag, color, layout, over) {
   const p = deepMerge(ENGINE_BASE, over);

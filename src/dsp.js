@@ -122,7 +122,7 @@ function EngineCore(sr) {
   for (i = 0; i < 16; i++) { this.tonePh[i] = this.rng.next(); this.toneMod[i] = 0; this.toneModT[i] = 0; }
   this.spool = 0; this.whinePh = 0; this.whinePh2 = 0; this.whinePh3 = 0;
   this.bovEnv = 0; this.bovF = 3000; this.bovArmed = 0;
-  this.subPh = 0; this.lfo = 0; this.lfo2 = 0;
+  this.subPh = 0; this.lfo = 0; this.lfo2 = 0; this.seatPh = 0; this.seatPk = new Biquad(); this.seatHz = 45; this.seatAmt = 0.8;
   this.cylGain = new Float32Array(24);
   this.cylJit = new Float32Array(24);
   this.idleWobble = 0; this.idleWobbleT = 0;
@@ -200,6 +200,10 @@ EngineCore.prototype.setPreset = function (p) {
   this.harm = (p.tone && p.tone.harm) || [1];
   if (this.harm.length > 16) this.harm = this.harm.slice(0, 16);
   this.subOrders = (p.sub.orders && p.sub.orders.length === 4) ? p.sub.orders : [1, 2, 4, 8];
+  // "seat" layer: a fixed-frequency thump (default 45 Hz — where car seats and subwoofers shake) that
+  // pulses with combustion and swells with throttle, plus a gentle peak at the same frequency
+  this.seatHz = clamp(p.seatHz || 45, 25, 90); this.seatAmt = (p.seat == null) ? 0.8 : clamp(p.seat, 0, 2.5);
+  this.seatPk.set('peak', this.seatHz, 1.0, 3, sr);
   this.gainLin = (p.gain || 1) * 0.5;
   this.preset = p; // committed last, so a preset that throws above can never be left installed
 };
@@ -267,7 +271,7 @@ EngineCore.prototype.render = function (outL, outR, n, rpmIn, loadIn, subIn, vol
     this.lfo += dt * 0.7; if (this.lfo > 1) this.lfo -= 1;
     this.idleWobbleT += dt; if (this.idleWobbleT > 0.11) { this.idleWobbleT = 0; this.idleWobble = rng.bip(); }
 
-    var l = 0, r = 0, mid = 0, sub = 0;
+    var l = 0, r = 0, mid = 0, sub = 0, puffExc = 0;
 
     if (fam === 'ev') {
       // ----------------------------------------------------------------
@@ -448,17 +452,27 @@ EngineCore.prototype.render = function (outL, outR, n, rpmIn, loadIn, subIn, vol
         ss += Math.sin(TAU * f0ph * so[3]) * (sh[3] || 0);
         ss *= (0.35 + 0.65 * load) * this.subAmt * 0.5;
         if (rps < 0.5) ss = 0;
-        sub = ss + this.puffLp.run(puffSum) * 0.9 * this.subAmt;
+        puffExc = this.puffLp.run(puffSum);
+        sub = ss + puffExc * 0.9 * this.subAmt;
       }
     }
 
+    // ---- seat thump (fixed Hz, engine-rhythm modulated) --------------------
+    if (this.seatAmt > 0) {
+      this.seatPh += this.seatHz * dt; if (this.seatPh > 1) this.seatPh -= 1;
+      var thump = puffExc * 3; if (thump > 1) thump = 1; if (thump < 0) thump = 0;
+      var seatEnv = (0.22 + 0.78 * load) * (fam === 'piston' ? (0.5 + 0.5 * thump) : 1);
+      if (fam === 'piston' && rpm < 30) seatEnv = 0;
+      sub += Math.sin(TAU * this.seatPh) * this.seatAmt * seatEnv * 0.55;
+    }
     // ---- bus processing ------------------------------------------------
     for (k = 0; k < 3; k++) { l = this.eqA[k].run(l); r = this.eqB[k].run(r); }
     l = this.lpA.run(l); r = this.lpB.run(r);
     var drive = p.drive || 1.3;
-    l = sat(l, drive); r = sat(r, drive);
-    var sb = this.subHp.run(this.subLp2.run(this.subLp1.run(sub))) * this.subGain;
-    sb = sat(sb, 0.9);
+    var blast = 1 + 0.45 * load * load; // full throttle is audibly louder than cruise (calibration is done at full load)
+    l = sat(l * blast, drive); r = sat(r * blast, drive);
+    var sb = this.subHp.run(this.subLp2.run(this.subLp1.run(this.seatPk.run(sub)))) * this.subGain;
+    sb = sat(sb * (1 + 0.3 * load * load), 0.9);
     l = (l + sb) * vol; r = (r + sb) * vol;
     this.limiter.run(l, r, out2);
     l = out2[0]; r = out2[1];
@@ -485,7 +499,7 @@ EngineCore.prototype.fireCrackle = function (popMix) {
 EngineCore.prototype.panic = function () {
   var i;
   this.pipeA.clear(); this.pipeB.clear();
-  var fs = [this.hpA, this.hpB, this.lpA, this.lpB, this.subLp1, this.subLp2, this.subHp, this.puffLp, this.intakeBp, this.intakeBp2, this.clickHp, this.bovBp, this.whineLp, this.noiseLp, this.noiseLp2, this.noiseBp, this.noiseBp2, this.turbLp, this.turbLp2, this.turbBp, this.turbBp2, this.turbHp];
+  var fs = [this.hpA, this.hpB, this.lpA, this.lpB, this.subLp1, this.subLp2, this.subHp, this.puffLp, this.intakeBp, this.intakeBp2, this.clickHp, this.bovBp, this.whineLp, this.noiseLp, this.noiseLp2, this.noiseBp, this.noiseBp2, this.turbLp, this.turbLp2, this.turbBp, this.turbBp2, this.turbHp, this.seatPk];
   for (i = 0; i < fs.length; i++) fs[i].reset();
   for (i = 0; i < 3; i++) { this.eqA[i].reset(); this.eqB[i].reset(); }
   for (i = 0; i < MAX_PULSES; i++) this.pulses[i].on = false;

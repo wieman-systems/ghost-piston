@@ -157,10 +157,11 @@ for (const p of ENGINES) {
   const bassPull = bandShare(L, Math.round(3.0 * SR), N, 20, 120);
   const bassIdle = bandShare(L, Math.round(1.0 * SR), N, 20, 120);
   const hiPull = bandShare(L, Math.round(3.0 * SR), N, 2000, 20000);
+  const b45 = bandShare(L, Math.round(3.0 * SR), N, 38, 52), b45i = bandShare(L, Math.round(1.0 * SR), N, 38, 52);
   // loudness at idle vs pull
   const seg = (t0, t1) => { let s = 0; const a = Math.round(t0 * SR), b = Math.round(t1 * SR); for (let i = a; i < b; i++) s += L[i] * L[i]; return 20 * Math.log10(Math.sqrt(s / (b - a)) + 1e-9); };
   const idleDb = seg(0.5, 1.9), pullDb = seg(2.6, 3.6);
-  rows.push({ id: p.id, peak: st.peak.toFixed(3), rms: st.rms.toFixed(3), nan: st.nan, panics: st.panics, fire: fireRate, cpu: cpu.toFixed(1) + '%', idleDb: idleDb.toFixed(1), pullDb: pullDb.toFixed(1), bassIdle: (bassIdle * 100).toFixed(0) + '%', bassPull: (bassPull * 100).toFixed(0) + '%', hiPull: (hiPull * 100).toFixed(0) + '%' });
+  rows.push({ id: p.id, peak: st.peak.toFixed(3), rms: st.rms.toFixed(3), nan: st.nan, panics: st.panics, fire: fireRate, cpu: cpu.toFixed(1) + '%', idleDb: idleDb.toFixed(1), pullDb: pullDb.toFixed(1), bassIdle: (bassIdle * 100).toFixed(0) + '%', bassPull: (bassPull * 100).toFixed(0) + '%', hz45idle: (b45i * 100).toFixed(0) + '%', hz45pull: (b45 * 100).toFixed(0) + '%', hiPull: (hiPull * 100).toFixed(0) + '%' });
   wav(path.join(OUT, p.id + '.wav'), L, R);
   if (process.argv.includes('--spec')) spectrogram(path.join(OUT, p.id + '.png'), L, 1500);
 }

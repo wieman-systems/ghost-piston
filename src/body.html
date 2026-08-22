@@ -27,6 +27,8 @@
 </div>
 
 <div id="dash" hidden>
+  <div class="scan" aria-hidden="true"></div>
+  <div class="corner tl" aria-hidden="true"></div><div class="corner tr" aria-hidden="true"></div><div class="corner bl" aria-hidden="true"></div><div class="corner br" aria-hidden="true"></div>
   <header class="top">
     <button id="btn-engine-name" class="pill engine-pill" onclick="document.getElementById('btn-engines').click()">
       <span class="dot"></span><span id="engine-name">—</span><span id="engine-layout" class="muted"></span>
@@ -78,6 +80,7 @@
     <button id="btn-engines" class="huge">ENGINES</button>
     <button id="btn-studio" class="huge">TUNE</button>
     <button id="btn-hud" class="huge">TRIP</button>
+    <button id="btn-warp" class="huge accent">WARP</button>
     <button id="btn-vol-dn" class="huge">VOL −</button>
     <button id="btn-vol-up" class="huge">VOL +</button>
     <button id="btn-stop" class="huge danger">STOP</button>
@@ -123,9 +126,19 @@
     <button id="btn-source" class="huge">SPEED: GPS</button>
     <button id="btn-bass" class="huge">BASS: NORMAL</button>
     <button id="btn-fx" class="huge">MOTION FX: ON</button>
+    <button id="btn-autowarp" class="huge">AUTO WARP: OFF</button>
     <button id="btn-trip" class="huge">RESET TRIP</button>
   </div>
-  <div class="muted small">MPGe is a physics estimate (1,900 kg, CdA 0.60, 90% drivetrain, 65% regen, 400 W overhead) — not a reading from the car. Everything on the dashboard runs itself from GPS; the buttons fade while you drive and come back with a tap.</div>
+  <div class="muted small">MPGe is a physics estimate (1,900 kg, CdA 0.60, 90% drivetrain, 65% regen, 400 W overhead) — not a reading from the car. Everything on the dashboard runs itself from GPS; the buttons fade while you drive and come back with a tap. WARP is the full-screen mode — AUTO WARP switches into it by itself above 8 mph and back out when you stop.</div>
 </div>
 
+<div id="warp" hidden>
+  <canvas id="warp-cv"></canvas>
+  <div class="w-top"><span class="w-tag"><span class="dot"></span><span id="w-name">—</span></span><span class="w-tag w-hint">TAP ANYWHERE TO EXIT</span></div>
+  <div class="w-hud">
+    <div class="w-speed-wrap"><div id="w-speed">0</div><div id="w-unit">MPH</div></div>
+    <div class="w-row"><span class="w-stat"><b id="w-gear">P</b><small>GEAR</small></span><span class="w-stat"><b id="w-rpm">0</b><small>RPM</small></span><span class="w-stat w-g" id="w-g">0.00 g</span></div>
+  </div>
+  <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+</div>
 <div id="toast" class="toast" hidden></div>
