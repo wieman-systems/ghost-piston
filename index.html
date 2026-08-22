@@ -1218,7 +1218,7 @@ const ENGINES = [
     source: LS.get('gp.source', 'gps') === 'manual' ? 'manual' : 'gps',
     fxOn: LS.get('gp.fx', true) !== false, autoWarp: LS.get('gp.autowarp', false) === true, warp: false, warpSince: 0,
     speed: 0, manualTarget: 0, prevSpeed: 0, accel: 0, prevAccel: 0,
-    gps: { ok: false, speed: 0, t: 0, fixT: 0, acc: 0, err: null, last: null, watching: false, denied: false, aFix: 0, heading: null, headT: 0, headFixT: 0, yaw: 0, lockToast: false },
+    gps: { ok: false, speed: 0, t: 0, fixT: 0, acc: 0, err: null, last: null, watching: false, denied: false, aFix: 0, heading: null, headT: 0, headFixT: 0, yaw: 0, lockToast: false, gaps: [], period: 1, lastV: 0 },
     rpm: 800, load: 0, gear: 0, shifting: 0, shiftDir: 0, lastShift: 0, revHeld: false, wobble: 0, simT: 0,
     lat: 0, yaw: 0, stillSince: 0, controlsUntil: 0, driving: false,
     fx: { lon: 0, lat: 0, spd: 0, tiltX: 0, tiltY: 0, shiftFlash: 0, streaks: [], grid: 0 },
@@ -1420,7 +1420,9 @@ const ENGINES = [
       if (g.heading != null && g.headFixT) { const dth = (t - g.headFixT) / 1000; if (dth > 0.2 && dth < 6) g.yaw = clamp(wrapDeg(h - g.heading) / dth, -90, 90); }
       g.heading = h; g.headT = now; g.headFixT = t;
     } else if (v != null && v < 1) { g.yaw = 0; }
-    if (v != null && accuracy < 200) {
+    if (v != null && accuracy < 200 && t !== g.fixT) {
+      if (g.ok) { g.gaps.push(clamp((t - g.fixT) / 1000, 0.1, 60)); if (g.gaps.length > 8) g.gaps.shift(); const srt = g.gaps.slice().sort((a, b) => a - b); g.period = srt[srt.length >> 1]; }
+      g.lastV = v;
       const dtf = g.ok ? clamp((t - g.fixT) / 1000, 0.2, 10) : 1;
       g.aFix = g.ok ? clamp((v - g.speed) / dtf, -6, 6) : 0;
       g.speed = v; g.t = now; g.fixT = t;
@@ -1428,6 +1430,8 @@ const ENGINES = [
     }
     g.last = here; g.acc = accuracy; g.err = null;
   }
+  // how long a fix stays trustworthy: 3× the receiver's own cadence, never under 8 s
+  function staleSec() { return clamp(S.gps.period * 3, 8, 30); }
   function startGps() {
     const g = S.gps;
     if (g.watching) return;
@@ -1473,11 +1477,12 @@ const ENGINES = [
       const aRaw = (S.speed - S.prevSpeed) / dt;
       S.prevAccel = S.accel; S.accel += (aRaw - S.accel) * (1 - Math.exp(-dt / 0.4));
     } else {
-      if (gpsAge < 3) { // ramp toward the fix at the fix-to-fix acceleration instead of stepping
+      const fresh = Math.max(3, g.period * 2), stale = staleSec();
+      if (gpsAge < fresh) { // ramp toward the fix at the fix-to-fix acceleration instead of stepping
         target = g.speed; const rate = Math.abs(g.aFix) + 0.5;
         S.speed += clamp(g.speed - S.speed, -rate * dt, rate * dt);
         S.prevAccel = S.accel; S.accel += (g.aFix - S.accel) * (1 - Math.exp(-dt / (g.aFix > S.accel ? 0.22 : 0.6))); // fast attack: flooring it must land now
-      } else if (gpsAge < 8) { target = S.speed; S.prevAccel = S.accel; S.accel *= Math.exp(-dt / 0.8); }
+      } else if (gpsAge < stale) { target = S.speed; S.prevAccel = S.accel; S.accel *= Math.exp(-dt / 0.8); }
       else { S.speed += (0 - S.speed) * (1 - Math.exp(-dt / 3)); S.prevAccel = S.accel; S.accel *= Math.exp(-dt / 0.8); }
       if (S.speed < 0.25 && target < 0.25) S.speed = 0;
     }
@@ -1803,14 +1808,19 @@ const ENGINES = [
     if (g.denied) return long ? 'GPS permission denied — using the slider' : 'GPS DENIED';
     const age = g.ok ? (performance.now() - g.t) / 1000 : null;
     if (age == null) return long ? 'Searching for satellites…' : 'GPS SEARCHING';
-    if (age > 8) return long ? `GPS signal lost ${Math.round(age)} s ago` : 'GPS LOST';
-    return long ? `GPS locked · ±${Math.round(g.acc)} m · heading ${g.heading == null ? '—' : Math.round(g.heading) + '°'}` : 'GPS LOCKED';
+    const cadence = g.gaps.length ? ` · fixes every ~${g.period < 1.5 ? '1' : Math.round(g.period)} s` : '';
+    if (age > staleSec()) {
+      // a parked car stops producing new fixes in many browsers — that is not a lost signal
+      if (g.lastV < 0.5 && S.speed === 0 && age < 600) return long ? `GPS locked · parked, waiting for movement · last fix ${Math.round(age)} s ago${cadence}` : 'GPS LOCKED · PARKED';
+      return long ? `GPS signal lost ${Math.round(age)} s ago${cadence}` : 'GPS LOST';
+    }
+    return long ? `GPS locked · ±${Math.round(g.acc)} m · heading ${g.heading == null ? '—' : Math.round(g.heading) + '°'} · last fix ${age.toFixed(0)} s ago${cadence}` : 'GPS LOCKED';
   }
   function updateStatus() {
     const g = S.gps;
     const st = $('#st-gps');
     if (S.source === 'manual') { st.textContent = 'SLIDER MODE'; st.className = 'pill warn'; }
-    else { st.textContent = gpsText(false); st.className = 'pill ' + (g.ok && (performance.now() - g.t) / 1000 < 8 ? 'ok' : (g.denied || g.err ? 'bad' : 'warn')); }
+    else { const txt = gpsText(false); st.textContent = txt; st.className = 'pill ' + (txt.startsWith('GPS LOCKED') ? 'ok' : (g.denied || g.err ? 'bad' : 'warn')); }
     const aw = $('#st-awake'); aw.hidden = !!S.wake || !S.started; aw.textContent = 'wakeLock' in navigator ? 'SCREEN MAY SLEEP' : 'NO WAKE LOCK';
     const au = $('#st-audio'); au.hidden = !S.started || (S.running && !S.sleeping && !S.fallback); au.textContent = !S.running ? 'ENGINE OFF' : S.sleeping ? 'SLEEPING' : 'COMPAT AUDIO'; au.className = 'pill ' + (!S.running ? 'bad' : 'warn');
     $('.slider-wrap').hidden = S.source !== 'manual';
