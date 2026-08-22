@@ -1,0 +1,6 @@
+test/
+tools/
+build.js
+src/
+.claude/
+*.md

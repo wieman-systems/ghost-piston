@@ -1,0 +1,131 @@
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="glow-l" class="edge" aria-hidden="true"></div>
+<div id="glow-r" class="edge" aria-hidden="true"></div>
+<div id="glow-t" class="edge" aria-hidden="true"></div>
+<div id="glow-b" class="edge" aria-hidden="true"></div>
+<div id="flash" aria-hidden="true"></div>
+<div id="chev-l" class="chev" aria-hidden="true">‹‹</div>
+<div id="chev-r" class="chev" aria-hidden="true">››</div>
+
+<div id="start" class="overlay">
+  <div class="start-card">
+    <div class="logo">GHOST<span>PISTON</span></div>
+    <div class="tagline">A synthetic engine for your electric car</div>
+    <div id="ack" class="ack">
+      <div class="ack-title">Before you start</div>
+      <ul>
+        <li>Set everything up while <b>parked</b>.</li>
+        <li>Don't touch the screen while driving — the app runs itself from GPS.</li>
+        <li>Keep the volume where you can still hear the road.</li>
+      </ul>
+      <div class="ack-note">You'll only see this once.</div>
+    </div>
+    <button id="btn-start" class="huge primary">TAP TO START</button>
+    <div id="start-sub" class="start-sub">—</div>
+    <div class="start-hint">One tap is all it takes — the browser requires it before sound and GPS can begin.</div>
+  </div>
+</div>
+
+<div id="dash" hidden>
+  <header class="top">
+    <button id="btn-engine-name" class="pill engine-pill" onclick="document.getElementById('btn-engines').click()">
+      <span class="dot"></span><span id="engine-name">—</span><span id="engine-layout" class="muted"></span>
+    </button>
+    <div class="status">
+      <span id="st-gps" class="pill">GPS</span>
+      <span id="st-awake" class="pill warn" hidden>SCREEN MAY SLEEP</span>
+      <span id="st-audio" class="pill warn" hidden>ENGINE OFF</span>
+    </div>
+  </header>
+
+  <main class="grid" id="main">
+    <section class="tach-wrap">
+      <svg id="tach" viewBox="0 0 400 400" aria-label="tachometer"></svg>
+      <div class="tach-center"><div id="rpm-num">800</div><div class="lbl" id="tach-unit">RPM</div></div>
+    </section>
+    <section class="speed-wrap">
+      <div id="gear">P</div>
+      <div id="speed">0</div>
+      <div id="unit">MPH</div>
+      <div class="pbar"><div id="pb-regen"></div><div id="pb-power"></div></div>
+      <div class="pbar-lbl"><span>REGEN</span><span>POWER</span></div>
+    </section>
+    <section class="side">
+      <div class="tiles">
+        <div class="tile"><div class="tv" id="t-dist">0.0</div><div class="tl" id="t-dist-l">TRIP MI</div></div>
+        <div class="tile"><div class="tv" id="t-mpge">—</div><div class="tl">MPGe</div></div>
+        <div class="tile"><div class="tv" id="t-eco">100</div><div class="tl" id="t-eco-lbl">ECO · GLIDE</div><div class="eco-mini"><div id="eco-bar"></div></div></div>
+        <div class="tile"><div class="tv" id="t-avg">0</div><div class="tl">AVG</div></div>
+        <div class="tile"><div class="tv" id="t-max">0</div><div class="tl">MAX</div></div>
+        <div class="tile"><div class="tv" id="t-time">0:00</div><div class="tl">MOVING</div></div>
+      </div>
+      <div class="gball" aria-label="g-force">
+        <div class="gring"><div class="gcross"></div><div id="gdot"></div></div>
+        <div class="gread"><div><span id="g-lat">0.00</span><small>LAT g</small></div><div><span id="g-lon">0.00</span><small>LON g</small></div></div>
+      </div>
+    </section>
+  </main>
+
+  <section id="manual" class="manual">
+    <button id="btn-rev" class="huge rev">HOLD TO REV</button>
+    <div class="slider-wrap">
+      <input id="speed-slider" type="range" min="0" max="120" step="1" value="0" aria-label="test speed">
+      <div id="slider-val" class="slider-val">0 mph</div>
+    </div>
+  </section>
+
+  <nav class="bar">
+    <button id="btn-engines" class="huge">ENGINES</button>
+    <button id="btn-studio" class="huge">TUNE</button>
+    <button id="btn-hud" class="huge">TRIP</button>
+    <button id="btn-vol-dn" class="huge">VOL −</button>
+    <button id="btn-vol-up" class="huge">VOL +</button>
+    <button id="btn-stop" class="huge danger">STOP</button>
+  </nav>
+</div>
+
+<div id="panel-engines" class="panel" hidden>
+  <header><h2>Engines</h2><button class="huge close" data-close>CLOSE</button></header>
+  <div id="engine-grid" class="engine-grid"></div>
+</div>
+
+<div id="panel-studio" class="panel" hidden>
+  <header><h2>Tune</h2><button class="huge close" data-close>CLOSE</button></header>
+  <div class="studio-top">
+    <div id="studio-base" class="muted"></div>
+    <div class="row wrap">
+      <input id="preset-name" type="text" placeholder="Preset name" maxlength="40" autocomplete="off">
+      <button id="btn-save" class="huge primary">SAVE AS NEW</button>
+      <button id="btn-reset" class="huge">RESET</button>
+      <button id="btn-export" class="huge">EXPORT</button>
+      <button id="btn-import" class="huge">IMPORT</button>
+    </div>
+    <textarea id="io-box" rows="3" hidden placeholder="Preset JSON"></textarea>
+    <div class="muted small">Changes are live. Parked? Use HOLD TO REV on the dashboard to hear them.</div>
+  </div>
+  <div id="studio-sliders" class="sliders"></div>
+</div>
+
+<div id="panel-hud" class="panel" hidden>
+  <header><h2>Trip &amp; settings</h2><button class="huge close" data-close>CLOSE</button></header>
+  <div class="hud-grid">
+    <div class="hud-stat"><div class="hv" id="h-speed">0</div><div class="hl">Speed now</div></div>
+    <div class="hud-stat"><div class="hv" id="h-mpge">—</div><div class="hl">Trip MPGe (est.)</div></div>
+    <div class="hud-stat"><div class="hv" id="h-whmi">—</div><div class="hl">Wh / mile (est.)</div></div>
+    <div class="hud-stat"><div class="hv" id="h-dist">0.00</div><div class="hl">Trip distance</div></div>
+    <div class="hud-stat"><div class="hv" id="h-eco">100</div><div class="hl">Eco score — smoothness of throttle, brake &amp; cornering</div></div>
+    <div class="hud-stat"><div class="hv small" id="h-time">0:00</div><div class="hl">Time</div></div>
+    <div class="hud-stat wide"><div class="hv small" id="h-gps">—</div><div class="hl">GPS</div></div>
+    <div class="hud-stat wide"><div class="hv small" id="h-audio">—</div><div class="hl">Audio engine</div></div>
+  </div>
+  <div class="row wrap">
+    <button id="btn-units" class="huge">UNITS: MPH</button>
+    <button id="btn-source" class="huge">SPEED: GPS</button>
+    <button id="btn-bass" class="huge">BASS: NORMAL</button>
+    <button id="btn-fx" class="huge">MOTION FX: ON</button>
+    <button id="btn-trip" class="huge">RESET TRIP</button>
+  </div>
+  <div class="muted small">MPGe is a physics estimate (1,900 kg, CdA 0.60, 90% drivetrain, 65% regen, 400 W overhead) — not a reading from the car. Everything on the dashboard runs itself from GPS; the buttons fade while you drive and come back with a tap.</div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
